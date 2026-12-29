@@ -1,0 +1,379 @@
+{
+    "metadata": {
+        "version": "1.0",
+        "total_questions": 45,
+        "difficulty_distribution": {
+            "simple": 12,
+            "medium": 18,
+            "complex": 15
+        },
+        "categories": ["revenue", "customer", "product", "operational", "time_series"],
+        "notes": "SQL queries are written for PostgreSQL. 'Revenue' follows the business glossary: status IN ('delivered', 'shipped', 'processing')."
+    },
+
+    "questions": [
+
+        {
+            "id": 1,
+            "question": "How many customers do we have in total?",
+            "category": "customer",
+            "difficulty": "simple",
+            "sql": "SELECT COUNT(*) AS total_customers FROM customers;",
+            "expected_result_description": "Single number: total count of all customers."
+        },
+        {
+            "id": 2,
+            "question": "What is the total revenue for 2024?",
+            "category": "revenue",
+            "difficulty": "simple",
+            "sql": "SELECT ROUND(SUM(oi.line_total)::numeric, 2) AS total_revenue_2024 FROM order_items oi JOIN orders o ON oi.order_id = o.order_id WHERE o.status IN ('delivered', 'shipped', 'processing') AND EXTRACT(YEAR FROM o.order_date) = 2024;",
+            "expected_result_description": "Single dollar amount representing 2024 revenue."
+        },
+        {
+            "id": 3,
+            "question": "How many orders were placed in December 2024?",
+            "category": "operational",
+            "difficulty": "simple",
+            "sql": "SELECT COUNT(*) AS december_orders FROM orders WHERE EXTRACT(YEAR FROM order_date) = 2024 AND EXTRACT(MONTH FROM order_date) = 12;",
+            "expected_result_description": "Single number: order count for December 2024."
+        },
+        {
+            "id": 4,
+            "question": "What is our overall return rate?",
+            "category": "operational",
+            "difficulty": "simple",
+            "sql": "SELECT ROUND(COUNT(*) FILTER (WHERE status = 'returned') * 100.0 / COUNT(*) FILTER (WHERE status IN ('delivered', 'returned')), 2) AS return_rate_pct FROM orders;",
+            "expected_result_description": "Single percentage value."
+        },
+        {
+            "id": 5,
+            "question": "How many active customers do we have?",
+            "category": "customer",
+            "difficulty": "simple",
+            "sql": "SELECT COUNT(*) AS active_customers FROM customers WHERE is_active = TRUE;",
+            "expected_result_description": "Single number: count of active customers."
+        },
+        {
+            "id": 6,
+            "question": "What is the most popular payment method?",
+            "category": "operational",
+            "difficulty": "simple",
+            "sql": "SELECT payment_method, COUNT(*) AS usage_count FROM payments WHERE status = 'completed' GROUP BY payment_method ORDER BY usage_count DESC LIMIT 1;",
+            "expected_result_description": "One row: payment method name and its count."
+        },
+        {
+            "id": 7,
+            "question": "How many products are currently active?",
+            "category": "product",
+            "difficulty": "simple",
+            "sql": "SELECT COUNT(*) AS active_products FROM products WHERE is_active = TRUE;",
+            "expected_result_description": "Single number."
+        },
+        {
+            "id": 8,
+            "question": "What is the average order value across all years?",
+            "category": "revenue",
+            "difficulty": "simple",
+            "sql": "SELECT ROUND(AVG(total_amount)::numeric, 2) AS avg_order_value FROM orders WHERE status IN ('delivered', 'shipped', 'processing');",
+            "expected_result_description": "Single dollar amount."
+        },
+        {
+            "id": 9,
+            "question": "How many orders were cancelled in 2023?",
+            "category": "operational",
+            "difficulty": "simple",
+            "sql": "SELECT COUNT(*) AS cancelled_orders FROM orders WHERE status = 'cancelled' AND EXTRACT(YEAR FROM order_date) = 2023;",
+            "expected_result_description": "Single number."
+        },
+        {
+            "id": 10,
+            "question": "What is the total number of orders placed?",
+            "category": "operational",
+            "difficulty": "simple",
+            "sql": "SELECT COUNT(*) AS total_orders FROM orders;",
+            "expected_result_description": "Single number."
+        },
+        {
+            "id": 11,
+            "question": "Which region has the highest number of customers?",
+            "category": "customer",
+            "difficulty": "simple",
+            "sql": "SELECT r.region_name, COUNT(c.customer_id) AS customer_count FROM customers c JOIN regions r ON c.region_id = r.region_id GROUP BY r.region_name ORDER BY customer_count DESC LIMIT 1;",
+            "expected_result_description": "One row: region name and customer count."
+        },
+        {
+            "id": 12,
+            "question": "List the top 5 products by total revenue.",
+            "category": "product",
+            "difficulty": "simple",
+            "sql": "SELECT p.product_name, ROUND(SUM(oi.line_total)::numeric, 2) AS total_revenue FROM order_items oi JOIN products p ON oi.product_id = p.product_id JOIN orders o ON oi.order_id = o.order_id WHERE o.status IN ('delivered', 'shipped', 'processing') GROUP BY p.product_name ORDER BY total_revenue DESC LIMIT 5;",
+            "expected_result_description": "5 rows: product name and revenue, sorted descending."
+        },
+
+        {
+            "id": 13,
+            "question": "What is the revenue breakdown by region for 2024?",
+            "category": "revenue",
+            "difficulty": "medium",
+            "sql": "SELECT r.region_name, ROUND(SUM(oi.line_total)::numeric, 2) AS revenue FROM order_items oi JOIN orders o ON oi.order_id = o.order_id JOIN regions r ON o.region_id = r.region_id WHERE o.status IN ('delivered', 'shipped', 'processing') AND EXTRACT(YEAR FROM o.order_date) = 2024 GROUP BY r.region_name ORDER BY revenue DESC;",
+            "expected_result_description": "8 rows: one per region with revenue, sorted descending."
+        },
+        {
+            "id": 14,
+            "question": "What is the quarterly revenue trend for all three years?",
+            "category": "time_series",
+            "difficulty": "medium",
+            "sql": "SELECT EXTRACT(YEAR FROM o.order_date)::int AS year, EXTRACT(QUARTER FROM o.order_date)::int AS quarter, ROUND(SUM(oi.line_total)::numeric, 2) AS revenue FROM order_items oi JOIN orders o ON oi.order_id = o.order_id WHERE o.status IN ('delivered', 'shipped', 'processing') GROUP BY year, quarter ORDER BY year, quarter;",
+            "expected_result_description": "12 rows: year, quarter, and revenue for each quarter across 3 years."
+        },
+        {
+            "id": 15,
+            "question": "Which department generates the most profit?",
+            "category": "product",
+            "difficulty": "medium",
+            "sql": "SELECT d.department_name, ROUND(SUM(oi.line_total - (p.cost_price * oi.quantity))::numeric, 2) AS total_profit FROM order_items oi JOIN products p ON oi.product_id = p.product_id JOIN departments d ON p.department_id = d.department_id JOIN orders o ON oi.order_id = o.order_id WHERE o.status IN ('delivered', 'shipped', 'processing') GROUP BY d.department_name ORDER BY total_profit DESC;",
+            "expected_result_description": "5 rows: department name and profit, sorted descending."
+        },
+        {
+            "id": 16,
+            "question": "What is the average order value by customer segment?",
+            "category": "customer",
+            "difficulty": "medium",
+            "sql": "SELECT c.customer_segment, ROUND(AVG(o.total_amount)::numeric, 2) AS avg_order_value FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE o.status IN ('delivered', 'shipped', 'processing') GROUP BY c.customer_segment ORDER BY avg_order_value DESC;",
+            "expected_result_description": "3 rows: segment name and AOV."
+        },
+        {
+            "id": 17,
+            "question": "What is the return rate by product category?",
+            "category": "product",
+            "difficulty": "medium",
+            "sql": "SELECT pc.category_name, ROUND(COUNT(*) FILTER (WHERE o.status = 'returned') * 100.0 / NULLIF(COUNT(*) FILTER (WHERE o.status IN ('delivered', 'returned')), 0), 2) AS return_rate_pct FROM orders o JOIN order_items oi ON o.order_id = oi.order_id JOIN products p ON oi.product_id = p.product_id JOIN product_categories pc ON p.category_id = pc.category_id WHERE pc.parent_category_id IS NOT NULL GROUP BY pc.category_name ORDER BY return_rate_pct DESC;",
+            "expected_result_description": "Child categories with their return rates, sorted descending."
+        },
+        {
+            "id": 18,
+            "question": "How has the number of new customer registrations changed month over month in 2024?",
+            "category": "customer",
+            "difficulty": "medium",
+            "sql": "SELECT EXTRACT(MONTH FROM registration_date)::int AS month, COUNT(*) AS new_customers FROM customers WHERE EXTRACT(YEAR FROM registration_date) = 2024 GROUP BY month ORDER BY month;",
+            "expected_result_description": "12 rows: month number and new customer count."
+        },
+        {
+            "id": 19,
+            "question": "Which product categories have revenue above $1 million in 2024?",
+            "category": "product",
+            "difficulty": "medium",
+            "sql": "SELECT pc.category_name, ROUND(SUM(oi.line_total)::numeric, 2) AS revenue FROM order_items oi JOIN orders o ON oi.order_id = o.order_id JOIN products p ON oi.product_id = p.product_id JOIN product_categories pc ON p.category_id = pc.category_id WHERE o.status IN ('delivered', 'shipped', 'processing') AND EXTRACT(YEAR FROM o.order_date) = 2024 AND pc.parent_category_id IS NOT NULL GROUP BY pc.category_name HAVING SUM(oi.line_total) > 1000000 ORDER BY revenue DESC;",
+            "expected_result_description": "Categories with revenue exceeding $1M in 2024."
+        },
+        {
+            "id": 20,
+            "question": "What percentage of our customers are repeat buyers?",
+            "category": "customer",
+            "difficulty": "medium",
+            "sql": "WITH customer_order_counts AS (SELECT customer_id, COUNT(*) AS order_count FROM orders WHERE status != 'cancelled' GROUP BY customer_id) SELECT ROUND(COUNT(*) FILTER (WHERE order_count > 1) * 100.0 / COUNT(*), 2) AS repeat_buyer_pct FROM customer_order_counts;",
+            "expected_result_description": "Single percentage value."
+        },
+        {
+            "id": 21,
+            "question": "What is the cancellation rate by payment method?",
+            "category": "operational",
+            "difficulty": "medium",
+            "sql": "SELECT p.payment_method, ROUND(COUNT(*) FILTER (WHERE o.status = 'cancelled') * 100.0 / COUNT(*), 2) AS cancellation_rate_pct FROM payments p JOIN orders o ON p.order_id = o.order_id GROUP BY p.payment_method ORDER BY cancellation_rate_pct DESC;",
+            "expected_result_description": "5 rows: payment method and cancellation rate."
+        },
+        {
+            "id": 22,
+            "question": "What is the month-over-month revenue growth rate for 2024?",
+            "category": "time_series",
+            "difficulty": "medium",
+            "sql": "WITH monthly AS (SELECT EXTRACT(MONTH FROM o.order_date)::int AS month, SUM(oi.line_total) AS revenue FROM order_items oi JOIN orders o ON oi.order_id = o.order_id WHERE o.status IN ('delivered', 'shipped', 'processing') AND EXTRACT(YEAR FROM o.order_date) = 2024 GROUP BY month) SELECT month, ROUND(revenue::numeric, 2) AS revenue, ROUND(((revenue - LAG(revenue) OVER (ORDER BY month)) / LAG(revenue) OVER (ORDER BY month) * 100)::numeric, 2) AS growth_rate_pct FROM monthly ORDER BY month;",
+            "expected_result_description": "12 rows: month, revenue, and growth rate (first month is null)."
+        },
+        {
+            "id": 23,
+            "question": "Which regions have a return rate above the company average?",
+            "category": "operational",
+            "difficulty": "medium",
+            "sql": "WITH company_avg AS (SELECT COUNT(*) FILTER (WHERE status = 'returned') * 100.0 / COUNT(*) FILTER (WHERE status IN ('delivered', 'returned')) AS avg_return_rate FROM orders), region_rates AS (SELECT r.region_name, COUNT(*) FILTER (WHERE o.status = 'returned') * 100.0 / NULLIF(COUNT(*) FILTER (WHERE o.status IN ('delivered', 'returned')), 0) AS return_rate FROM orders o JOIN regions r ON o.region_id = r.region_id GROUP BY r.region_name) SELECT rr.region_name, ROUND(rr.return_rate::numeric, 2) AS return_rate_pct, ROUND(ca.avg_return_rate::numeric, 2) AS company_avg_pct FROM region_rates rr CROSS JOIN company_avg ca WHERE rr.return_rate > ca.avg_return_rate ORDER BY rr.return_rate DESC;",
+            "expected_result_description": "Regions with return rates above company average."
+        },
+        {
+            "id": 24,
+            "question": "What are the top 10 customers by lifetime value?",
+            "category": "customer",
+            "difficulty": "medium",
+            "sql": "SELECT c.customer_id, c.first_name || ' ' || c.last_name AS customer_name, c.customer_segment, ROUND(SUM(oi.line_total)::numeric, 2) AS lifetime_value, COUNT(DISTINCT o.order_id) AS total_orders FROM customers c JOIN orders o ON c.customer_id = o.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE o.status IN ('delivered', 'shipped', 'processing') GROUP BY c.customer_id, c.first_name, c.last_name, c.customer_segment ORDER BY lifetime_value DESC LIMIT 10;",
+            "expected_result_description": "10 rows: customer details, lifetime value, and order count."
+        },
+        {
+            "id": 25,
+            "question": "Compare weekday vs weekend order volume and average order value.",
+            "category": "operational",
+            "difficulty": "medium",
+            "sql": "SELECT CASE WHEN EXTRACT(DOW FROM order_date) IN (0, 6) THEN 'Weekend' ELSE 'Weekday' END AS day_type, COUNT(*) AS order_count, ROUND(AVG(total_amount)::numeric, 2) AS avg_order_value FROM orders WHERE status IN ('delivered', 'shipped', 'processing') GROUP BY day_type;",
+            "expected_result_description": "2 rows: weekday vs weekend with order count and AOV."
+        },
+        {
+            "id": 26,
+            "question": "What is the profit margin by department?",
+            "category": "product",
+            "difficulty": "medium",
+            "sql": "SELECT d.department_name, ROUND(SUM(oi.line_total)::numeric, 2) AS revenue, ROUND(SUM(oi.line_total - (p.cost_price * oi.quantity))::numeric, 2) AS profit, ROUND((SUM(oi.line_total - (p.cost_price * oi.quantity)) / NULLIF(SUM(oi.line_total), 0) * 100)::numeric, 2) AS margin_pct FROM order_items oi JOIN products p ON oi.product_id = p.product_id JOIN departments d ON p.department_id = d.department_id JOIN orders o ON oi.order_id = o.order_id WHERE o.status IN ('delivered', 'shipped', 'processing') GROUP BY d.department_name ORDER BY margin_pct DESC;",
+            "expected_result_description": "5 rows: department with revenue, profit, and margin percentage."
+        },
+        {
+            "id": 27,
+            "question": "How many customers registered each year and what is the year-over-year growth?",
+            "category": "customer",
+            "difficulty": "medium",
+            "sql": "WITH yearly AS (SELECT EXTRACT(YEAR FROM registration_date)::int AS year, COUNT(*) AS new_customers FROM customers GROUP BY year) SELECT year, new_customers, ROUND(((new_customers - LAG(new_customers) OVER (ORDER BY year))::numeric / LAG(new_customers) OVER (ORDER BY year) * 100), 2) AS yoy_growth_pct FROM yearly ORDER BY year;",
+            "expected_result_description": "3 rows: year, new customer count, and YoY growth (first year null)."
+        },
+        {
+            "id": 28,
+            "question": "What is the average discount given by customer segment?",
+            "category": "customer",
+            "difficulty": "medium",
+            "sql": "SELECT c.customer_segment, ROUND(AVG(oi.discount_percent)::numeric, 2) AS avg_discount_pct FROM order_items oi JOIN orders o ON oi.order_id = o.order_id JOIN customers c ON o.customer_id = c.customer_id GROUP BY c.customer_segment ORDER BY avg_discount_pct DESC;",
+            "expected_result_description": "3 rows: segment and average discount percentage."
+        },
+        {
+            "id": 29,
+            "question": "Show me the daily order count for the last week of November 2024 (Black Friday period).",
+            "category": "time_series",
+            "difficulty": "medium",
+            "sql": "SELECT order_date::date AS order_day, COUNT(*) AS order_count FROM orders WHERE order_date >= '2024-11-24' AND order_date < '2024-12-01' GROUP BY order_day ORDER BY order_day;",
+            "expected_result_description": "7 rows: each day in the last week of November 2024 with order count."
+        },
+        {
+            "id": 30,
+            "question": "Which products have never been ordered?",
+            "category": "product",
+            "difficulty": "medium",
+            "sql": "SELECT p.product_id, p.product_name, pc.category_name FROM products p JOIN product_categories pc ON p.category_id = pc.category_id LEFT JOIN order_items oi ON p.product_id = oi.product_id WHERE oi.order_item_id IS NULL ORDER BY p.product_id;",
+            "expected_result_description": "Products with zero orders (may be empty if all products were ordered)."
+        },
+
+        {
+            "id": 31,
+            "question": "What is the year-over-year revenue growth rate by region?",
+            "category": "time_series",
+            "difficulty": "complex",
+            "sql": "WITH regional_yearly AS (SELECT r.region_name, EXTRACT(YEAR FROM o.order_date)::int AS year, SUM(oi.line_total) AS revenue FROM order_items oi JOIN orders o ON oi.order_id = o.order_id JOIN regions r ON o.region_id = r.region_id WHERE o.status IN ('delivered', 'shipped', 'processing') GROUP BY r.region_name, year) SELECT region_name, year, ROUND(revenue::numeric, 2) AS revenue, ROUND(((revenue - LAG(revenue) OVER (PARTITION BY region_name ORDER BY year)) / LAG(revenue) OVER (PARTITION BY region_name ORDER BY year) * 100)::numeric, 2) AS yoy_growth_pct FROM regional_yearly ORDER BY region_name, year;",
+            "expected_result_description": "24 rows: each region for each year with revenue and YoY growth."
+        },
+        {
+            "id": 32,
+            "question": "Rank the product categories by revenue within each department.",
+            "category": "product",
+            "difficulty": "complex",
+            "sql": "SELECT d.department_name, pc.category_name, ROUND(SUM(oi.line_total)::numeric, 2) AS revenue, RANK() OVER (PARTITION BY d.department_name ORDER BY SUM(oi.line_total) DESC) AS rank_in_dept FROM order_items oi JOIN products p ON oi.product_id = p.product_id JOIN product_categories pc ON p.category_id = pc.category_id JOIN departments d ON p.department_id = d.department_id JOIN orders o ON oi.order_id = o.order_id WHERE o.status IN ('delivered', 'shipped', 'processing') AND pc.parent_category_id IS NOT NULL GROUP BY d.department_name, pc.category_name ORDER BY d.department_name, rank_in_dept;",
+            "expected_result_description": "Child categories ranked by revenue within each department."
+        },
+        {
+            "id": 33,
+            "question": "What is the customer retention rate from 2022 to 2023, and from 2023 to 2024?",
+            "category": "customer",
+            "difficulty": "complex",
+            "sql": "WITH yearly_customers AS (SELECT customer_id, EXTRACT(YEAR FROM order_date)::int AS order_year FROM orders WHERE status != 'cancelled' GROUP BY customer_id, order_year), retention AS (SELECT a.order_year AS from_year, a.order_year + 1 AS to_year, COUNT(DISTINCT a.customer_id) AS customers_in_from_year, COUNT(DISTINCT b.customer_id) AS retained_customers FROM yearly_customers a LEFT JOIN yearly_customers b ON a.customer_id = b.customer_id AND b.order_year = a.order_year + 1 WHERE a.order_year IN (2022, 2023) GROUP BY a.order_year) SELECT from_year, to_year, customers_in_from_year, retained_customers, ROUND(retained_customers * 100.0 / customers_in_from_year, 2) AS retention_rate_pct FROM retention ORDER BY from_year;",
+            "expected_result_description": "2 rows: retention from 2022->2023 and 2023->2024."
+        },
+        {
+            "id": 34,
+            "question": "What are the top 3 products by revenue in each region?",
+            "category": "product",
+            "difficulty": "complex",
+            "sql": "WITH product_region_revenue AS (SELECT r.region_name, p.product_name, SUM(oi.line_total) AS revenue, ROW_NUMBER() OVER (PARTITION BY r.region_name ORDER BY SUM(oi.line_total) DESC) AS rn FROM order_items oi JOIN orders o ON oi.order_id = o.order_id JOIN products p ON oi.product_id = p.product_id JOIN regions r ON o.region_id = r.region_id WHERE o.status IN ('delivered', 'shipped', 'processing') GROUP BY r.region_name, p.product_name) SELECT region_name, product_name, ROUND(revenue::numeric, 2) AS revenue FROM product_region_revenue WHERE rn <= 3 ORDER BY region_name, revenue DESC;",
+            "expected_result_description": "24 rows: top 3 products for each of 8 regions."
+        },
+        {
+            "id": 35,
+            "question": "Identify customers whose spending has decreased by more than 30% from 2023 to 2024.",
+            "category": "customer",
+            "difficulty": "complex",
+            "sql": "WITH yearly_spend AS (SELECT o.customer_id, EXTRACT(YEAR FROM o.order_date)::int AS year, SUM(oi.line_total) AS total_spend FROM orders o JOIN order_items oi ON o.order_id = oi.order_id WHERE o.status IN ('delivered', 'shipped', 'processing') AND EXTRACT(YEAR FROM o.order_date) IN (2023, 2024) GROUP BY o.customer_id, year), spend_comparison AS (SELECT s23.customer_id, s23.total_spend AS spend_2023, s24.total_spend AS spend_2024, ((s24.total_spend - s23.total_spend) / s23.total_spend * 100) AS change_pct FROM yearly_spend s23 JOIN yearly_spend s24 ON s23.customer_id = s24.customer_id AND s23.year = 2023 AND s24.year = 2024) SELECT sc.customer_id, c.first_name || ' ' || c.last_name AS customer_name, ROUND(sc.spend_2023::numeric, 2) AS spend_2023, ROUND(sc.spend_2024::numeric, 2) AS spend_2024, ROUND(sc.change_pct::numeric, 2) AS change_pct FROM spend_comparison sc JOIN customers c ON sc.customer_id = c.customer_id WHERE sc.change_pct < -30 ORDER BY sc.change_pct ASC LIMIT 20;",
+            "expected_result_description": "Up to 20 customers with >30% spending decrease, showing both years."
+        },
+        {
+            "id": 36,
+            "question": "What percentage of total revenue does each department contribute, and how has this share changed year over year?",
+            "category": "revenue",
+            "difficulty": "complex",
+            "sql": "WITH dept_yearly AS (SELECT d.department_name, EXTRACT(YEAR FROM o.order_date)::int AS year, SUM(oi.line_total) AS dept_revenue FROM order_items oi JOIN orders o ON oi.order_id = o.order_id JOIN products p ON oi.product_id = p.product_id JOIN departments d ON p.department_id = d.department_id WHERE o.status IN ('delivered', 'shipped', 'processing') GROUP BY d.department_name, year), yearly_total AS (SELECT year, SUM(dept_revenue) AS total_revenue FROM dept_yearly GROUP BY year) SELECT dy.department_name, dy.year, ROUND(dy.dept_revenue::numeric, 2) AS revenue, ROUND((dy.dept_revenue / yt.total_revenue * 100)::numeric, 2) AS revenue_share_pct FROM dept_yearly dy JOIN yearly_total yt ON dy.year = yt.year ORDER BY dy.department_name, dy.year;",
+            "expected_result_description": "15 rows: each department for each year with revenue and share percentage."
+        },
+        {
+            "id": 37,
+            "question": "What is the average time between a customer's first and second order?",
+            "category": "customer",
+            "difficulty": "complex",
+            "sql": "WITH ordered_orders AS (SELECT customer_id, order_date, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY order_date) AS order_num FROM orders WHERE status != 'cancelled'), first_second AS (SELECT a.customer_id, a.order_date AS first_order, b.order_date AS second_order, EXTRACT(EPOCH FROM (b.order_date - a.order_date)) / 86400 AS days_between FROM ordered_orders a JOIN ordered_orders b ON a.customer_id = b.customer_id AND a.order_num = 1 AND b.order_num = 2) SELECT ROUND(AVG(days_between)::numeric, 1) AS avg_days_to_second_order, ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY days_between)::numeric, 1) AS median_days FROM first_second;",
+            "expected_result_description": "One row: average and median days between first and second orders."
+        },
+        {
+            "id": 38,
+            "question": "Find the month with the highest revenue in each year and compare them.",
+            "category": "time_series",
+            "difficulty": "complex",
+            "sql": "WITH monthly_revenue AS (SELECT EXTRACT(YEAR FROM o.order_date)::int AS year, EXTRACT(MONTH FROM o.order_date)::int AS month, SUM(oi.line_total) AS revenue, ROW_NUMBER() OVER (PARTITION BY EXTRACT(YEAR FROM o.order_date) ORDER BY SUM(oi.line_total) DESC) AS rn FROM order_items oi JOIN orders o ON oi.order_id = o.order_id WHERE o.status IN ('delivered', 'shipped', 'processing') GROUP BY year, month) SELECT year, month, ROUND(revenue::numeric, 2) AS peak_revenue FROM monthly_revenue WHERE rn = 1 ORDER BY year;",
+            "expected_result_description": "3 rows: the peak month and its revenue for each year."
+        },
+        {
+            "id": 39,
+            "question": "What is the 90-day rolling average of daily revenue for 2024?",
+            "category": "time_series",
+            "difficulty": "complex",
+            "sql": "WITH daily_rev AS (SELECT o.order_date::date AS order_day, SUM(oi.line_total) AS daily_revenue FROM order_items oi JOIN orders o ON oi.order_id = o.order_id WHERE o.status IN ('delivered', 'shipped', 'processing') AND EXTRACT(YEAR FROM o.order_date) = 2024 GROUP BY order_day) SELECT order_day, ROUND(daily_revenue::numeric, 2) AS daily_revenue, ROUND(AVG(daily_revenue) OVER (ORDER BY order_day ROWS BETWEEN 89 PRECEDING AND CURRENT ROW)::numeric, 2) AS rolling_90d_avg FROM daily_rev ORDER BY order_day;",
+            "expected_result_description": "~366 rows: each day in 2024 with daily revenue and 90-day rolling average."
+        },
+        {
+            "id": 40,
+            "question": "Which customer segment has the highest churn rate?",
+            "category": "customer",
+            "difficulty": "complex",
+            "sql": "WITH customer_last_order AS (SELECT c.customer_id, c.customer_segment, MAX(o.order_date) AS last_order_date FROM customers c JOIN orders o ON c.customer_id = o.customer_id WHERE o.status != 'cancelled' GROUP BY c.customer_id, c.customer_segment HAVING MAX(o.order_date) < '2024-07-01'), segment_churn AS (SELECT customer_segment, COUNT(*) AS churned_count FROM customer_last_order GROUP BY customer_segment), segment_total AS (SELECT c.customer_segment, COUNT(DISTINCT c.customer_id) AS total_customers FROM customers c JOIN orders o ON c.customer_id = o.customer_id WHERE o.status != 'cancelled' GROUP BY c.customer_segment) SELECT st.customer_segment, st.total_customers, COALESCE(sc.churned_count, 0) AS churned_customers, ROUND(COALESCE(sc.churned_count, 0) * 100.0 / st.total_customers, 2) AS churn_rate_pct FROM segment_total st LEFT JOIN segment_churn sc ON st.customer_segment = sc.customer_segment ORDER BY churn_rate_pct DESC;",
+            "expected_result_description": "3 rows: segment with total customers, churned count, and churn rate."
+        },
+        {
+            "id": 41,
+            "question": "What is the correlation between discount percentage and return rate by product category?",
+            "category": "product",
+            "difficulty": "complex",
+            "sql": "SELECT pc.category_name, ROUND(AVG(oi.discount_percent)::numeric, 2) AS avg_discount_pct, ROUND(COUNT(*) FILTER (WHERE o.status = 'returned') * 100.0 / NULLIF(COUNT(*) FILTER (WHERE o.status IN ('delivered', 'returned')), 0), 2) AS return_rate_pct FROM order_items oi JOIN orders o ON oi.order_id = o.order_id JOIN products p ON oi.product_id = p.product_id JOIN product_categories pc ON p.category_id = pc.category_id WHERE pc.parent_category_id IS NOT NULL GROUP BY pc.category_name ORDER BY avg_discount_pct DESC;",
+            "expected_result_description": "Child categories with average discount and return rate side by side."
+        },
+        {
+            "id": 42,
+            "question": "Identify the top 5 fastest-growing product categories by revenue from 2023 to 2024.",
+            "category": "product",
+            "difficulty": "complex",
+            "sql": "WITH cat_yearly AS (SELECT pc.category_name, EXTRACT(YEAR FROM o.order_date)::int AS year, SUM(oi.line_total) AS revenue FROM order_items oi JOIN orders o ON oi.order_id = o.order_id JOIN products p ON oi.product_id = p.product_id JOIN product_categories pc ON p.category_id = pc.category_id WHERE o.status IN ('delivered', 'shipped', 'processing') AND EXTRACT(YEAR FROM o.order_date) IN (2023, 2024) AND pc.parent_category_id IS NOT NULL GROUP BY pc.category_name, year) SELECT a.category_name, ROUND(a.revenue::numeric, 2) AS revenue_2023, ROUND(b.revenue::numeric, 2) AS revenue_2024, ROUND(((b.revenue - a.revenue) / a.revenue * 100)::numeric, 2) AS growth_pct FROM cat_yearly a JOIN cat_yearly b ON a.category_name = b.category_name AND a.year = 2023 AND b.year = 2024 ORDER BY growth_pct DESC LIMIT 5;",
+            "expected_result_description": "5 rows: category with 2023 revenue, 2024 revenue, and growth percentage."
+        },
+        {
+            "id": 43,
+            "question": "What is the distribution of order values? Show the number of orders in these ranges: $0-50, $50-100, $100-250, $250-500, $500-1000, $1000+.",
+            "category": "operational",
+            "difficulty": "complex",
+            "sql": "SELECT CASE WHEN total_amount < 50 THEN '$0-50' WHEN total_amount < 100 THEN '$50-100' WHEN total_amount < 250 THEN '$100-250' WHEN total_amount < 500 THEN '$250-500' WHEN total_amount < 1000 THEN '$500-1000' ELSE '$1000+' END AS order_value_range, COUNT(*) AS order_count, ROUND(COUNT(*) * 100.0 / SUM(COUNT(*)) OVER (), 2) AS percentage FROM orders WHERE status IN ('delivered', 'shipped', 'processing') GROUP BY CASE WHEN total_amount < 50 THEN '$0-50' WHEN total_amount < 100 THEN '$50-100' WHEN total_amount < 250 THEN '$100-250' WHEN total_amount < 500 THEN '$250-500' WHEN total_amount < 1000 THEN '$500-1000' ELSE '$1000+' END ORDER BY MIN(total_amount);",
+            "expected_result_description": "6 rows: order value range, count, and percentage of total."
+        },
+        {
+            "id": 44,
+            "question": "Which day of the week generates the most revenue, and is this consistent across all three years?",
+            "category": "time_series",
+            "difficulty": "complex",
+            "sql": "SELECT EXTRACT(YEAR FROM o.order_date)::int AS year, TO_CHAR(o.order_date, 'Day') AS day_of_week, EXTRACT(DOW FROM o.order_date)::int AS dow_num, ROUND(SUM(oi.line_total)::numeric, 2) AS revenue, RANK() OVER (PARTITION BY EXTRACT(YEAR FROM o.order_date) ORDER BY SUM(oi.line_total) DESC) AS rank FROM order_items oi JOIN orders o ON oi.order_id = o.order_id WHERE o.status IN ('delivered', 'shipped', 'processing') GROUP BY year, day_of_week, dow_num ORDER BY year, revenue DESC;",
+            "expected_result_description": "21 rows: each day of week for each year, ranked by revenue."
+        },
+        {
+            "id": 45,
+            "question": "Calculate the customer acquisition cost efficiency: which region has the best ratio of revenue per customer?",
+            "category": "revenue",
+            "difficulty": "complex",
+            "sql": "SELECT r.region_name, COUNT(DISTINCT c.customer_id) AS total_customers, ROUND(SUM(oi.line_total)::numeric, 2) AS total_revenue, ROUND((SUM(oi.line_total) / COUNT(DISTINCT c.customer_id))::numeric, 2) AS revenue_per_customer FROM customers c JOIN orders o ON c.customer_id = o.customer_id JOIN order_items oi ON o.order_id = oi.order_id JOIN regions r ON c.region_id = r.region_id WHERE o.status IN ('delivered', 'shipped', 'processing') GROUP BY r.region_name ORDER BY revenue_per_customer DESC;",
+            "expected_result_description": "8 rows: region with customer count, total revenue, and revenue per customer."
+        }
+    ]
+}
