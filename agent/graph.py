@@ -4,7 +4,9 @@ import os
 import re
 import time
 import logging
-from typing import TypedDict, Annotated
+from typing import TypedDict
+
+from httpx import TimeoutException
 from dotenv import load_dotenv
 from google import genai
 
@@ -29,63 +31,60 @@ client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
 MODELS = [
     "gemini-3.6-flash",
-    "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
     "gemini-3.1-flash-lite",
 ]
 
 MAX_RETRIES = 2
 
-RETRIES_PER_MODEL = 2
+REQUEST_TIMEOUT_MS = 20_000
+MIN_REQUEST_MS = 10_000
+MODEL_STEP_SECONDS = 40
 
 
-def call_gemini(contents: list, label: str = "API call") -> str:
-    """Retry temporary overloads and switch models on a rate limit."""
+FAST_MODEL = "gemini-3.5-flash-lite"
+
+
+def call_gemini(contents: list, label: str = "API call", *, prefer_lite: bool = False) -> str:
+    """Try each model once within a shared time budget for this step."""
+    deadline = time.monotonic() + MODEL_STEP_SECONDS
     last_error = None
+    models = sorted(MODELS, key=lambda model: model != FAST_MODEL) if prefer_lite else MODELS
+    for model_name in models:
+        start = time.monotonic()
+        remaining_ms = int((deadline - start) * 1000)
+        if remaining_ms < MIN_REQUEST_MS:
+            raise TimeoutError("Too little time for another Gemini request") from last_error
 
-    for model_name in MODELS:
-        for attempt in range(1, RETRIES_PER_MODEL + 1):
-            try:
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=contents,
-                )
-                if model_name != MODELS[0]:
-                    logger.info(f"{label}: succeeded with fallback model {model_name}")
-                return response.text.strip()
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=contents,
+                config={"http_options": {"timeout": min(remaining_ms, REQUEST_TIMEOUT_MS)}},
+            )
+            text = response.text
+            if not text or not text.strip():
+                raise ValueError("Gemini returned no text.")
+            return text.strip()
+        except Exception as exc:
+            message = str(exc).lower()
+            code = getattr(exc, "code", None)
+            transient = isinstance(exc, (TimeoutException, TimeoutError)) or code in (
+                408, 429, 500, 502, 503, 504
+            ) or any(word in message for word in (
+                "503", "429", "unavailable", "high demand", "quota", "rate limit",
+                "resource_exhausted", "timed out", "deadline_exceeded",
+            ))
+            if not transient:
+                raise
+            last_error = exc
+            logger.warning("%s %s failed (%s)", label, model_name, code or type(exc).__name__)
+        finally:
+            logger.info("%s %s took %.2fs", label, model_name, time.monotonic() - start)
 
-            except Exception as e:
-                last_error = e
-                error_str = str(e).lower()
-
-                is_capacity = (
-                    "503" in error_str or "unavailable" in error_str or "high demand" in error_str
-                )
-                is_quota = (
-                    "429" in error_str
-                    or "quota" in error_str
-                    or "resource_exhausted" in error_str
-                    or "rate limit" in error_str
-                )
-
-                if is_capacity:
-                    wait_time = 2**attempt
-                    logger.warning(
-                        f"{label}: {model_name} returned 503 "
-                        f"(attempt {attempt}/{RETRIES_PER_MODEL}). "
-                        f"Waiting {wait_time}s..."
-                    )
-                    time.sleep(wait_time)
-                elif is_quota:
-                    logger.warning(
-                        f"{label}: {model_name} hit quota limit. Skipping to next model..."
-                    )
-                    break
-                else:
-                    raise
-
-        logger.warning(f"{label}: {model_name} unavailable, trying next model...")
-
+    if time.monotonic() >= deadline or last_error is None:
+        raise TimeoutError("Gemini response time budget exhausted") from last_error
     raise last_error
 
 
@@ -110,8 +109,10 @@ class AgentState(TypedDict):
 def initialize(state: AgentState) -> dict:
     logger.info(f"Question received: {state['question']}")
 
+    started = time.monotonic()
     schema_info = get_schema_info()
     system_prompt = build_system_prompt(schema_info)
+    logger.info("Schema and prompt took %.3fs", time.monotonic() - started)
 
     return {
         "schema_info": schema_info,
@@ -121,6 +122,52 @@ def initialize(state: AgentState) -> dict:
     }
 
 
+def count_request(question: str) -> re.Match | None:
+    return re.fullmatch(
+        r"how many (active customers|customers|orders|products|payments|returns)"
+        r"(?: (?:do|did) we have)?(?: in (\d{4}))?\??",
+        " ".join(question.lower().split()),
+    )
+
+
+ACTIVITY_RULE = (
+    "Count distinct customer IDs from orders. Exclude only cancelled orders. "
+    "Include pending and returned orders. Do not apply revenue filters. "
+    "For the default period, define the exclusive end as midnight the day after "
+    "the latest order date and subtract 12 months from that exclusive end for the start. "
+    "Use the requested calendar year instead when one is specified."
+)
+
+
+def activity_filter_error(question: str, sql: str) -> str:
+    """Catch known revenue-filter and off-by-one mistakes before execution."""
+    match = count_request(question)
+    if not match or match[1] != "active customers":
+        return ""
+    text = " ".join(sql.lower().replace('"', '').split())
+    if not re.search(r"count\s*\(\s*distinct\s+(?:\w+\.)?customer_id\s*\)", text):
+        return ACTIVITY_RULE
+    if not re.search(r"\bstatus\s*(?:<>|!=|not\s+in\s*\()\s*'cancelled'", text):
+        return ACTIVITY_RULE + " Use a single inequality on order status."
+    if re.search(r"'(pending|returned|delivered|shipped|processing)'", text):
+        return ACTIVITY_RULE
+    if not match[2]:
+        if not re.search(r"max\s*\(\s*(?:\w+\.)?order_date\s*\)", text):
+            return ACTIVITY_RULE
+        # Only flag a full year subtracted without the inclusive-day adjustment.
+        year_back = re.search(
+            r"max\s*\(\s*(?:\w+\.)?order_date\s*\)(?:\s*::date)?"
+            r"(?:\s+from\s+orders(?:\s+\w+)?)?[\s)]*"
+            r"-\s*interval\s*'(?:1 year|12 months)'",
+            text,
+        )
+        if year_back and not re.match(
+            r"[\s)]*\+\s*(?:interval\s*'1 day'|1\b)", text[year_back.end():]
+        ):
+            return ACTIVITY_RULE + " The lower bound includes one extra day."
+    return ""
+
+
 def generate_sql(state: AgentState) -> dict:
     """Include the previous query and its error on a retry."""
     question = state["question"]
@@ -128,6 +175,9 @@ def generate_sql(state: AgentState) -> dict:
     error_history = state.get("error_history", [])
 
     query_prompt = build_query_prompt(question)
+    count = count_request(question)
+    if count and count[1] == "active customers":
+        query_prompt += "\n" + ACTIVITY_RULE
 
     if error_history:
         error_context = "\n\nPrevious attempts that failed:\n"
@@ -144,6 +194,7 @@ def generate_sql(state: AgentState) -> dict:
             {"role": "user", "parts": [{"text": query_prompt}]},
         ],
         label="generate_sql",
+        prefer_lite=bool(count) and not retry_count,
     )
 
     if sql.startswith("```sql"):
@@ -163,7 +214,9 @@ def validate_and_execute(state: AgentState) -> dict:
     sql = state["generated_sql"]
 
     is_valid, error_msg = validate_query(sql)
-    if not is_valid:
+    if is_valid:
+        error_msg = activity_filter_error(state["question"], sql)
+    if not is_valid or error_msg:
         logger.warning(f"SQL validation failed: {error_msg}")
         return {
             "query_result": {"success": False, "error": error_msg},
@@ -171,7 +224,9 @@ def validate_and_execute(state: AgentState) -> dict:
         }
 
     logger.info("Executing query...")
+    started = time.monotonic()
     result = execute_query(sql)
+    logger.info("Database query took %.3fs", time.monotonic() - started)
 
     if result["success"]:
         logger.info(f"Query returned {result['row_count']} rows")
@@ -186,10 +241,33 @@ def validate_and_execute(state: AgentState) -> dict:
     }
 
 
+def format_count(question: str, sql: str, result: dict) -> str | None:
+    """Format a single count locally. Zero can mean missing historical coverage."""
+    rows = result["rows"]
+    if result["truncated"] or len(rows) != 1 or len(result["columns"]) != 1:
+        return None
+    value = rows[0][0]
+    if type(value) is not int or value <= 0 or not re.search(r"\bcount\s*\(", sql, re.I):
+        return None
+
+    match = count_request(question)
+    if not match:
+        return None
+    metric, year = match.groups()
+    period = f" in {year}" if year else ""
+    answer = f"NovaMart recorded **{value:,} {metric}**{period}."
+    return answer
+
+
 def interpret_results(state: AgentState) -> dict:
     question = state["question"]
     result = state["query_result"]
     sql = state["generated_sql"]
+
+    local_answer = format_count(question, sql, result)
+    if local_answer:
+        logger.info("Formatted count locally")
+        return {"answer": local_answer, "success": True}
 
     prompt = build_interpretation_prompt(
         question=question,
@@ -321,11 +399,7 @@ def ask(question: str) -> dict:
         error_str = str(e).lower()
 
         if "429" in error_str or "quota" in error_str or "resource_exhausted" in error_str:
-            message = (
-                "All available models have hit their daily request limit "
-                "on the free tier. The quota resets at midnight Pacific Time. "
-                "Try again in a few hours."
-            )
+            message = "Gemini reached a rate limit. Please try again later."
         elif "503" in error_str or "unavailable" in error_str:
             message = (
                 "All available models are currently overloaded. "
