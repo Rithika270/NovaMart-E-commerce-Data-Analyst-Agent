@@ -37,6 +37,7 @@ def build_business_context() -> str:
     td = glossary["time_definitions"]
     sections.append(f"- Fiscal Year: {td['fiscal_year']}")
     sections.append(f"- Data Range: {td['data_range']}")
+    sections.append(f"- Reference Date: {td['reference_date']}")
     sections.append("- Fiscal Quarters:")
     for q, period in td["fiscal_quarter"].items():
         sections.append(f"    {q}: {period}")
@@ -58,94 +59,6 @@ def build_business_context() -> str:
     return "\n".join(sections)
 
 
-FEW_SHOT_EXAMPLES = """
---- Example Questions and Correct SQL ---
-
-Question: "What is the total revenue for 2024?"
-Reasoning: Revenue excludes cancelled and returned orders. Use orders.total_amount with status filter and date range.
-SQL:
-SELECT SUM(o.total_amount) AS total_revenue
-FROM orders o
-WHERE o.status NOT IN ('cancelled', 'returned')
-  AND o.order_date >= '2024-01-01'
-  AND o.order_date < '2025-01-01';
-
-Question: "How many active customers do we have?"
-Reasoning: Active customer = at least one non-cancelled order in the last 12 months. The data ends on 2024-12-31, so the reference date is 2024-12-31.
-SQL:
-SELECT COUNT(DISTINCT c.customer_id) AS active_customers
-FROM customers c
-WHERE EXISTS (
-    SELECT 1 FROM orders o
-    WHERE o.customer_id = c.customer_id
-      AND o.status != 'cancelled'
-      AND o.order_date >= '2024-01-01'
-);
-
-Question: "What are the top 5 products by revenue in Q4 2024?"
-Reasoning: Revenue by product needs order_items joined to orders (for status filter and date) and products (for name). Q4 = Oct-Dec.
-SQL:
-SELECT
-    p.product_name,
-    SUM(oi.line_total) AS product_revenue
-FROM order_items oi
-JOIN orders o ON oi.order_id = o.order_id
-JOIN products p ON oi.product_id = p.product_id
-WHERE o.status NOT IN ('cancelled', 'returned')
-  AND o.order_date >= '2024-10-01'
-  AND o.order_date < '2025-01-01'
-GROUP BY p.product_id, p.product_name
-ORDER BY product_revenue DESC
-LIMIT 5;
-
-Question: "What is the average order value by customer segment?"
-Reasoning: AOV = total revenue / count of revenue-eligible orders, grouped by segment. Need to join orders to customers for segment.
-SQL:
-SELECT
-    c.customer_segment,
-    ROUND(AVG(o.total_amount), 2) AS avg_order_value,
-    COUNT(o.order_id) AS order_count
-FROM orders o
-JOIN customers c ON o.customer_id = c.customer_id
-WHERE o.status NOT IN ('cancelled', 'returned')
-GROUP BY c.customer_segment
-ORDER BY avg_order_value DESC;
-
-Question: "What is the month-over-month revenue trend for 2024?"
-Reasoning: Monthly revenue over time. Use date_trunc to group by month, filter for 2024.
-SQL:
-SELECT
-    DATE_TRUNC('month', o.order_date)::DATE AS month,
-    SUM(o.total_amount) AS monthly_revenue
-FROM orders o
-WHERE o.status NOT IN ('cancelled', 'returned')
-  AND o.order_date >= '2024-01-01'
-  AND o.order_date < '2025-01-01'
-GROUP BY DATE_TRUNC('month', o.order_date)
-ORDER BY month;
-
-Question: "What is the profit margin by department?"
-Reasoning: Profit margin = (revenue - cost) / revenue * 100. Need order_items for line_total and quantity, products for cost_price, and departments for name.
-SQL:
-SELECT
-    d.department_name,
-    ROUND(SUM(oi.line_total), 2) AS revenue,
-    ROUND(SUM(p.cost_price * oi.quantity), 2) AS cost,
-    ROUND(
-        (SUM(oi.line_total) - SUM(p.cost_price * oi.quantity))
-        / NULLIF(SUM(oi.line_total), 0) * 100,
-        2
-    ) AS profit_margin_pct
-FROM order_items oi
-JOIN orders o ON oi.order_id = o.order_id
-JOIN products p ON oi.product_id = p.product_id
-JOIN departments d ON p.department_id = d.department_id
-WHERE o.status NOT IN ('cancelled', 'returned')
-GROUP BY d.department_id, d.department_name
-ORDER BY profit_margin_pct DESC;
-"""
-
-
 def build_system_prompt(schema_info: str) -> str:
     business_context = build_business_context()
 
@@ -157,22 +70,23 @@ def build_system_prompt(schema_info: str) -> str:
 === BUSINESS CONTEXT ===
 {business_context}
 
-=== EXAMPLE QUERIES ===
-{FEW_SHOT_EXAMPLES}
-
 === SQL GENERATION RULES ===
 1. Write PostgreSQL-compatible SQL only.
 2. ALWAYS use table aliases (e.g., o for orders, c for customers).
 3. ALWAYS exclude cancelled and returned orders when calculating revenue, unless the question specifically asks about those statuses.
 4. Use the business term definitions above. When a user says "revenue", they mean the definition given above. Same for "active customer", "profit margin", etc.
-5. When a question mentions a time period without a year, assume the most recent year in the data (2024).
+5. Honor explicit dates and years. For relative periods and default activity windows, follow the Reference Date rule.
+   Use (SELECT MAX(o.order_date)::date FROM orders o) as the default anchor. Do not use the system clock.
+   "Last month", "last quarter" and "last year" mean the preceding calendar period.
+   For a trailing window, subtract its length from the day after the reference date to get the inclusive start.
+   Use the reference year for a named month or quarter without a year.
 6. For date filtering, use >= start_date AND < day_after_end_date (not BETWEEN, which includes the end boundary).
 7. Always include meaningful column aliases (AS total_revenue, AS customer_count, etc.).
 8. Use ROUND() for decimal results, typically to 2 decimal places.
 9. When showing rankings or "top N", always ORDER BY the relevant metric DESC and use LIMIT.
 10. For percentage calculations, multiply by 100 and round to 2 decimal places.
 11. Use NULLIF() to prevent division by zero errors.
-12. The data range is January 2022 through December 2024. If asked about dates outside this range, say the data does not cover that period.
+12. Preserve explicitly requested dates outside the Data Range. In the answer, explain missing coverage instead of reporting zero activity.
 
 === RESPONSE FORMAT ===
 When given a question:
@@ -235,6 +149,6 @@ Provide a clear, business-friendly answer that:
 1. Directly answers the question with the key numbers
 2. Formats numbers properly (use $X.XXM for millions, $X.XXK for thousands, commas for counts)
 3. Adds brief context or insight where relevant (trends, comparisons)
-4. If the results seem unexpected or empty, note that
+4. State the reporting period for relative dates and activity counts. Flag incomplete coverage and distinguish missing data from zero activity.
 
 Keep the answer concise. No more than 3-4 sentences for simple questions, up to a paragraph for complex ones."""
