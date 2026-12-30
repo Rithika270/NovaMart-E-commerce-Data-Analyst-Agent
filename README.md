@@ -101,7 +101,7 @@ Period selection --> KPI cards, revenue trend and monthly comparison
 ## Project Structure
 
 ```text
-NovaMart-Ecommerce-Data-Analyst-Agent/
+NovaMart-E-commerce-Data-Analyst-Agent/
 |
 |-- app.py                         Streamlit entry point, dashboard queries and session state
 |
@@ -186,8 +186,8 @@ The commands below use macOS or Linux. Run them from the repository root after c
 ### Installation
 
 ```bash
-git clone https://github.com/Rithika270/NovaMart-Ecommerce-Data-Analyst-Agent.git
-cd NovaMart-Ecommerce-Data-Analyst-Agent
+git clone https://github.com/Rithika270/NovaMart-E-commerce-Data-Analyst-Agent.git
+cd NovaMart-E-commerce-Data-Analyst-Agent
 
 python3.12 -m venv .venv
 source .venv/bin/activate
