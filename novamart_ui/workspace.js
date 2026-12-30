@@ -420,7 +420,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
       ? ' Compare ' + date(key, true) + ' with ' + date(prev[0], true) + '.'
       : '';
     const spec = [
-      ' Use completed payments by order date and compare order count and revenue per order.',
+      ' Sum completed payments by order date. Count all distinct orders across all statuses and compare revenue per order.',
       ' Use completed payments by order date.',
       ' Count distinct customers with orders.',
       ' Count distinct buyers in each month.',
@@ -428,7 +428,8 @@ export default function ({ parentElement, data, setTriggerValue }) {
       ' Include all order statuses.',
       ' Compare distinct product IDs ordered.',
     ];
-    ask(questionText(i, key) + ([0, 3, 6].includes(i) ? context : '') + spec[i]);
+    const question = questionText(i, key);
+    ask(question, question + ([0, 3, 6].includes(i) ? context : '') + spec[i]);
   }
   const groups = [
     [
@@ -465,6 +466,10 @@ export default function ({ parentElement, data, setTriggerValue }) {
     ],
   ];
   const extras = groups.flatMap((g) => g[3]);
+  function libraryMonth() {
+    if (period === 'All time') return latest;
+    return months.filter(([key]) => key.startsWith(period)).at(-1)?.[0];
+  }
   function library() {
     frame('more', 'Question library');
     body.innerHTML =
@@ -477,7 +482,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
             name +
             '</h2>' +
             items
-              .map((i) => btn('topic' + i, questionText(i, latest) + icon('right'), 'entry'))
+              .map((i) => btn('topic' + i, questionText(i, libraryMonth()) + icon('right'), 'entry'))
               .join('') +
             '</div>',
         )
@@ -715,7 +720,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
       '</div>';
     root.querySelectorAll('button').forEach((b) => (b.disabled = true));
   }
-  function ask(question) {
+  function ask(question, agentQuestion = question) {
     if (!question.trim()) {
       q('[role=alert]').textContent = 'Enter a question or choose a suggestion.';
       q('textarea').focus();
@@ -723,7 +728,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     }
     busy = true;
     loading(question);
-    send({ question });
+    send({ question, agentQuestion });
   }
   function report(i) {
     idx = i;
@@ -861,6 +866,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     if (a === 'submit') ask(q('textarea').value);
     if (a.startsWith('ask'))
       ask(
+        titles[i],
         [
           'Monthly revenue trend from completed payments by order date',
           'Top 5 products by revenue',
@@ -922,7 +928,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
     }
     if (a.startsWith('pinned')) breakdown(pins[i]);
     if (a.startsWith('related')) runQuestion(i, viewedMonth);
-    if (a.startsWith('topic')) runQuestion(i, latest);
+    if (a.startsWith('topic')) runQuestion(i, libraryMonth());
     if (a.startsWith('point')) selectPoint(i);
     if (a === 'return') home();
   };

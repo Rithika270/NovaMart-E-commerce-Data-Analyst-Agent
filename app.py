@@ -114,12 +114,12 @@ class ResultView(BaseCallbackHandler):
                 self.rows = {k: result.get(k) for k in ("columns", "rows", "truncated")}
 
 
-def run(question, progress):
+def run(question, agent_question, progress):
     start = time.monotonic()
     observer = ResultView(progress)
     try:
         with set_config_context({"callbacks": [observer]}) as ctx:
-            result = ctx.run(ask, question)
+            result = ctx.run(ask, agent_question)
     except Exception as exc:
         result = dict(answer=f"Error: {exc}", success=False, sql="", retry_count=0)
     result.update(question=question, elapsed=round(time.monotonic() - start, 1))
@@ -155,14 +155,18 @@ def handle(action):
                 state.saved.append(i)
             state.selected = i
     elif isinstance(action.get("question"), str) and action["question"].strip():
-        state.pending = action["question"].strip()
+        question = action["question"].strip()
+        agent_question = action.get("agentQuestion")
+        if not isinstance(agent_question, str) or not agent_question.strip():
+            agent_question = question
+        state.pending = (question, agent_question.strip())
 
 
 try:
     overview = dashboard()
 except Exception:
     overview = None
-pending = state.pop("pending", None)
+pending, agent_question = state.pop("pending", (None, None))
 hour = datetime.now().hour
 payload = dict(
     overview=overview,
@@ -185,7 +189,7 @@ if pending:
             workspace(key=f"progress_{len(stages)}", data={**payload, "stage": stage})
 
     progress("initialize")
-    state.history.append(run(pending, progress))
+    state.history.append(run(pending, agent_question, progress))
     state.selected = len(state.history) - 1
     st.rerun()
 else:

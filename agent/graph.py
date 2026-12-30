@@ -259,6 +259,15 @@ def format_count(question: str, sql: str, result: dict) -> str | None:
     return answer
 
 
+def answer_text(response: str) -> str:
+    """Keep the executed query in its own tab even if the model echoes code."""
+    text = re.sub(r"```.*?```", "", response, flags=re.S)
+    text = re.sub(r"(?im)^\s*#{0,6}\s*\*{0,2}(?:interpretation|sql query|analysis & findings|findings)[:* ]*\s*$", "", text).strip()
+    if not text or re.search(r"(?is)\bselect\s+(?:distinct\s+)?(?:[\w.*(),\s]+?\bfrom\b|\w+\s*\()|(?:^|\n)\s*select\b|\bwith\s+\w+\s+as\s*\(|```", text):
+        return "The query ran successfully. See the table for the results and the SQL tab for the query."
+    return re.sub(r"\n{3,}", "\n\n", text)
+
+
 def interpret_results(state: AgentState) -> dict:
     question = state["question"]
     result = state["query_result"]
@@ -278,13 +287,11 @@ def interpret_results(state: AgentState) -> dict:
 
     logger.info("Interpreting results...")
 
-    answer = call_gemini(
-        contents=[
-            {"role": "user", "parts": [{"text": state["system_prompt"]}]},
-            {"role": "user", "parts": [{"text": prompt}]},
-        ],
+    response = call_gemini(
+        contents=[{"role": "user", "parts": [{"text": prompt}]}],
         label="interpret_results",
     )
+    answer = answer_text(response)
 
     if result.get("truncated"):
         answer += "\n\n(Note: Results were limited to the first 1,000 rows.)"
